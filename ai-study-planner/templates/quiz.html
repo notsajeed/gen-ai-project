@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}AI Quiz · AI Study Planner{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Test yourself</h1>
+  <p>Pick any topic. Gemini writes fresh multiple-choice questions, marks your answers and explains each one.</p>
+</section>
+
+<form class="card quiz-form" id="quizForm">
+  <label class="grow">Topic <input id="topic" value="{{ prefill }}" placeholder="e.g. Operating Systems - Deadlocks" required></label>
+  <label>Questions
+    <select id="count"><option>5</option><option>10</option><option>15</option></select>
+  </label>
+  <label>Difficulty
+    <select id="difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
+  </label>
+  <button class="btn primary" id="quizBtn"><span class="btn-label">✦ Generate quiz</span><span class="spinner"></span></button>
+</form>
+
+<div id="quizArea"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const area = document.getElementById('quizArea');
+let questions = [], topic = '';
+
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+document.getElementById('quizForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('quizBtn');
+  topic = document.getElementById('topic').value.trim();
+  btn.classList.add('loading');
+  area.innerHTML = '';
+  try {
+    const res = await fetch('/api/quiz', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({topic, count: +document.getElementById('count').value,
+                            difficulty: document.getElementById('difficulty').value})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    questions = data.questions;
+    render(data.source);
+  } catch (err) {
+    area.innerHTML = `<div class="flash error">${esc(err.message)}</div>`;
+  } finally { btn.classList.remove('loading'); }
+});
+
+function render(source) {
+  let html = source === 'offline'
+    ? `<div class="flash info">Demo mode: showing built-in sample questions. Add a Gemini API key for AI-generated quizzes on any topic.</div>` : '';
+  questions.forEach((q, i) => {
+    html += `<div class="card question" id="q${i}"><p class="q-text"><span class="qn">Q${i+1}</span> ${esc(q.question)}</p>
+      ${q.options.map((o, j) => `<label class="option"><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join('')}
+      <p class="explain" hidden></p></div>`;
+  });
+  html += `<button class="btn primary wide" id="submitQuiz">Submit answers</button><div id="result"></div>`;
+  area.innerHTML = html;
+  document.getElementById('submitQuiz').onclick = grade;
+}
+
+async function grade() {
+  let score = 0;
+  questions.forEach((q, i) => {
+    const box = document.getElementById('q' + i);
+    const picked = box.querySelector('input:checked');
+    const opts = box.querySelectorAll('.option');
+    opts[q.answer_index].classList.add('correct');
+    if (picked && +picked.value === q.answer_index) score++;
+    else if (picked) opts[+picked.value].classList.add('wrong');
+    box.querySelectorAll('input').forEach(r => r.disabled = true);
+    const ex = box.querySelector('.explain');
+    ex.textContent = '💡 ' + q.explanation; ex.hidden = false;
+  });
+  document.getElementById('submitQuiz').remove();
+  const pct = Math.round(100 * score / questions.length);
+  document.getElementById('result').innerHTML =
+    `<div class="card score"><h2>${score} / ${questions.length}</h2><p>${pct >= 80 ? 'Excellent! 🎉' : pct >= 50 ? 'Good effort, review the explanations above.' : 'Keep practising, revise this topic and try again.'}</p></div>`;
+  window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
+  fetch('/api/quiz/result', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({topic, score, total: questions.length})});
+}
+</script>
+{% endblock %}

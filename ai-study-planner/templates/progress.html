@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Progress · AI Study Planner{% endblock %}
+{% block content %}
+<div class="plan-head">
+  <div><h1>Progress tracker</h1><p class="muted">See how far you've got in each subject, plus your quiz scores.</p></div>
+  {% if plans %}
+  <form method="get">
+    <select name="plan" onchange="this.form.submit()">
+      {% for p in plans %}<option value="{{ p.id }}" {{ 'selected' if plan and p.id == plan.id }}>{{ p.title }}</option>{% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
+
+{% if plan %}
+  {% set tot = subject_stats.values() | sum(attribute='total') %}
+  {% set dn = subject_stats.values() | sum(attribute='done') %}
+  {% set hrs = subject_stats.values() | sum(attribute='hours_done') %}
+  <div class="stats">
+    <div class="card stat"><span class="num">{{ (100 * dn / tot) | round | int if tot else 0 }}%</span><span class="muted">overall complete</span></div>
+    <div class="card stat"><span class="num">{{ dn }}/{{ tot }}</span><span class="muted">tasks done</span></div>
+    <div class="card stat"><span class="num">{{ hrs }}</span><span class="muted">hours studied</span></div>
+    <div class="card stat"><span class="num">{{ quizzes | length }}</span><span class="muted">quizzes taken</span></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card"><h3>Completion by subject</h3><canvas id="subjectChart" height="220"></canvas></div>
+    <div class="card"><h3>Hours per day: planned vs done</h3><canvas id="dailyChart" height="220"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h3>Subject breakdown</h3>
+    {% for name, s in subject_stats.items() %}
+      {% set pct = (100 * s.done / s.total) | round | int %}
+      <div class="subject-progress">
+        <span class="subj-name">{{ name }}</span>
+        <div class="bar"><div style="width: {{ pct }}%"></div></div>
+        <span class="muted small">{{ s.done }}/{{ s.total }} · {{ pct }}%</span>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card"><p class="muted">No plans yet. <a href="{{ url_for('index') }}">Create a study plan</a> to start tracking.</p></div>
+{% endif %}
+
+<div class="card">
+  <h3>Recent quiz scores</h3>
+  {% if quizzes %}
+  <table class="table">
+    <thead><tr><th>Topic</th><th>Score</th><th>Date</th></tr></thead>
+    <tbody>{% for q in quizzes %}
+      <tr><td>{{ q.topic }}</td><td><strong>{{ q.score }}/{{ q.total }}</strong> ({{ (100*q.score/q.total)|round|int }}%)</td><td class="muted">{{ q.taken_at[:16] }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No quizzes yet. <a href="{{ url_for('quiz') }}">Take one</a>.</p>{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if plan %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const subj = {{ subject_stats | tojson }};
+const daily = {{ daily | tojson }};
+const names = Object.keys(subj);
+Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+new Chart(document.getElementById('subjectChart'), {
+  type: 'bar',
+  data: { labels: names, datasets: [
+    { label: 'Done', data: names.map(n => subj[n].done), backgroundColor: '#4f46e5', borderRadius: 4 },
+    { label: 'Remaining', data: names.map(n => subj[n].total - subj[n].done), backgroundColor: '#e0e7ff', borderRadius: 4 }
+  ]},
+  options: { indexAxis: 'y', scales: { x: { stacked: true, title: {display: true, text: 'tasks'} }, y: { stacked: true } } }
+});
+new Chart(document.getElementById('dailyChart'), {
+  type: 'line',
+  data: { labels: daily.map(d => d.date.slice(5)), datasets: [
+    { label: 'Planned', data: daily.map(d => d.planned), borderColor: '#a5b4fc', tension: .3 },
+    { label: 'Done', data: daily.map(d => d.done), borderColor: '#4f46e5', backgroundColor: 'rgba(79,70,229,.12)', fill: true, tension: .3 }
+  ]},
+  options: { scales: { y: { beginAtZero: true, title: {display: true, text: 'hours'} } } }
+});
+</script>
+{% endif %}
+{% endblock %}
